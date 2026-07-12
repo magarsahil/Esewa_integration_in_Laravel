@@ -34,5 +34,11 @@ return [
             'channel' => env('SLACK_BOT_USER_DEFAULT_CHANNEL'),
         ],
     ],
+    'esewa' => [
+        'merchant_code' => env('ESEWA_MERCHANT_CODE'),
+        'secret' => env('ESEWA_SECRET'),
+        'form_url' => env('ESEWA_FORM_URL'),
+        'status_url' => env('ESEWA_STATUS_URL')
+    ],
 
 ];
