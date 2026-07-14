@@ -6,6 +6,7 @@ use App\Models\Order;
 use App\Services\EsewaService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 class EsewaController extends Controller
 {
@@ -33,10 +34,19 @@ class EsewaController extends Controller
             'product_code' => $data['product_code'],
         ], config('services.esewa.secret'));
 
+        Log::info('Initiating eSewa payment', [
+            'order_id' => $order->id,
+            'transaction_uuid' => $transactionUuid,
+            'amount' => $data['amount'],
+            'total_amount' => $data['total_amount'],
+        ]);
+
         $order->update([
             'transaction_uuid' => $transactionUuid,
             'payment_method' => 'esewa',
         ]);
+
+        session(['pending_order_id' => $order->id]);
 
         return view('payment.esewa-redirect', [
             'formUrl' => config('services.esewa.form_url'),
@@ -46,18 +56,26 @@ class EsewaController extends Controller
 
     public function success(Request $request)
     {
-        $decoded = json_decode(base64_decode($request->query('data')), true);
+        // Fix: base64 + gets URL-decoded to space, corrupting the data
+        $rawData = strtr((string) $request->query('data'), ' ', '+');
+        $decoded = json_decode(base64_decode($rawData, true), true);
 
-        if (! $decoded || $decoded['status'] !== 'COMPLETE') {
+        if (! $decoded || ($decoded['status'] ?? null) !== 'COMPLETE') {
             return redirect('/')->with('error', 'Payment not completed.');
         }
 
-        $signatureFields = collect($decoded)->only([
-            'transaction_code', 'status', 'total_amount',
-            'transaction_uuid', 'product_code', 'signed_field_names',
-        ])->toArray();
+        // Fix: use the response's signed_field_names to determine field order
+        $fieldNames = explode(',', $decoded['signed_field_names']);
+        $messageParts = [];
+        foreach ($fieldNames as $fieldName) {
+            $value = $decoded[$fieldName] ?? '';
+            $messageParts[] = "{$fieldName}={$value}";
+        }
+        $message = implode(',', $messageParts);
 
-        $expected = EsewaService::generateSignature($signatureFields, config('services.esewa.secret'));
+        $expected = base64_encode(
+            hash_hmac('sha256', $message, config('services.esewa.secret'), true)
+        );
 
         if (! hash_equals($expected, $decoded['signature'])) {
             abort(403, 'Signature mismatch.');
@@ -83,12 +101,35 @@ class EsewaController extends Controller
         return redirect('/')->with('success', 'Payment successful! Order #'.$order->id);
     }
 
-    public function failure(Request $request)
+    public function failure()
     {
-        if ($orderId = session('pending_order_id')) {
-            Order::where('id', $orderId)->update(['payment_status' => 'failed']);
+        $orderId = session('pending_order_id');
+
+        if ($orderId) {
+            $order = Order::find($orderId);
+
+            Log::warning('eSewa payment failed', [
+                'order_id' => $orderId,
+                'reason' => 'User cancelled or payment declined by eSewa',
+            ]);
+
+            $order->update(['payment_status' => 'failed']);
+            session()->forget('pending_order_id');
+
+            dd([
+                'order_id' => $order->id,
+                'product_name' => $order->product_name,
+                'subtotal' => $order->subtotal,
+                'total' => $order->total,
+                'payment_method' => $order->payment_method,
+                'payment_status' => $order->payment_status,
+                'transaction_uuid' => $order->transaction_uuid,
+                'transaction_code' => $order->transaction_code,
+                'session_pending_order_id' => $orderId,
+            ]);
+            // return redirect('/')->with('error', 'Payment failed or cancelled. Order #');
         }
 
-        return redirect('/')->with('error', 'Payment was cancelled or failed.');
+        dd('No pending order found in session.');
     }
 }
