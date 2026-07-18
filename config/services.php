@@ -40,5 +40,10 @@ return [
         'form_url' => env('ESEWA_FORM_URL'),
         'status_url' => env('ESEWA_STATUS_URL')
     ],
+    'khalti' =>[
+        'public_key' => env('KHALTI_PUBLIC_KEY'),
+        'secret_key' => env('KHALTI_SECRET_KEY'),
+        'base_url' => env('KHALTI_BASE_URL')
+    ]
 
 ];

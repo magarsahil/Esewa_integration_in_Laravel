@@ -12,10 +12,12 @@
         <input type="hidden" name="order_id" value="{{ $order->id }}">
         <button type="submit">Pay with eSewa</button>
     </form>
-     <form method="POST" action="{{ route('khalti.initiate') }}">
+     <form method="POST" action="{{ route('') }}">
         @csrf
         <input type="hidden" name="order_id" value="{{ $order->id }}">
         <button type="submit">Pay with Khalti</button>
     </form>
 </body>
 </html>
+
+
